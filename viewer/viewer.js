@@ -30,6 +30,7 @@
   var backoff = BACKOFF_START_MS;
   var reconnectTimer = null;
   var overlayTimer = null;
+  var RESTARTED_MESSAGE = 'The host was restarted or stopped. Enter the new code.';
   var watchdogTimer = null;
   var checkInFlight = false;
   var submitting = false;
@@ -50,24 +51,36 @@
   function show(el) { el.style.display = 'block'; }
   function hide(el) { el.style.display = 'none'; }
 
-  // Asks the host something. Calls done(kind, text) where kind is
-  // 'ok' (HTTP 200), 'rejected' (HTTP 403) or 'network' (anything else).
+  // Asks the host something. Calls done(kind, text) exactly once, where kind is
+  // 'ok' (HTTP 200), 'rejected' (403), 'limited' (429, too many wrong codes)
+  // or 'network' (anything else, including a timeout).
   function request(url, done) {
     var xhr = new XMLHttpRequest();
     var finished = false;
+    var timer = null;
     function finish(kind, text) {
       if (finished) { return; }
       finished = true;
+      if (timer !== null) { window.clearTimeout(timer); timer = null; }
       done(kind, text);
     }
     xhr.open('GET', url, true);
-    xhr.timeout = XHR_TIMEOUT_MS;
+    // xhr.timeout is missing or ignored on some old embedded browsers; a hung
+    // request would then block the watchdog forever, so a manual timer backs it up.
+    try { xhr.timeout = XHR_TIMEOUT_MS; } catch (e) { /* unsupported */ }
+    timer = window.setTimeout(function () {
+      timer = null;
+      finish('network', '');
+      try { xhr.abort(); } catch (e) { /* already finished */ }
+    }, XHR_TIMEOUT_MS);
     xhr.onreadystatechange = function () {
       if (xhr.readyState !== 4) { return; }
       if (xhr.status === 200) {
         finish('ok', xhr.responseText);
       } else if (xhr.status === 403) {
         finish('rejected', xhr.responseText);
+      } else if (xhr.status === 429) {
+        finish('limited', xhr.responseText);
       } else {
         finish('network', '');
       }
@@ -107,6 +120,9 @@
     playing = false;
     token = null;
     outage = false;
+    // A request still in flight may never call back; never let that block the next one.
+    checkInFlight = false;
+    submitting = false;
     stopTimers();
     videoEl.onload = null;
     videoEl.onerror = null;
@@ -139,6 +155,11 @@
       } else if (kind === 'rejected') {
         inputEl.value = '';
         errorEl.appendChild(document.createTextNode(text || 'That code was not accepted.'));
+        try { inputEl.focus(); } catch (e) { /* ignore */ }
+      } else if (kind === 'limited') {
+        inputEl.value = '';
+        errorEl.appendChild(document.createTextNode(
+          text || 'Too many wrong codes. Please wait and try again.'));
         try { inputEl.focus(); } catch (e) { /* ignore */ }
       } else {
         errorEl.appendChild(document.createTextNode(
@@ -221,7 +242,7 @@
       if (kind === 'ok') {
         connectStream();
       } else if (kind === 'rejected') {
-        showPrompt('The host was restarted. Enter the new code.');
+        showPrompt(RESTARTED_MESSAGE);
       } else {
         scheduleReconnect();
       }
@@ -236,11 +257,13 @@
    * 1. Frame timeout. Some browsers fire onload for every frame; if we have
    *    seen STALL_MIN_LOADS or more loads for this connection, frames are observable, and
    *    STALL_MS of silence means the stream is dead.
-   * 2. Host reachability. Every WATCHDOG_MS we ask /ping (which does not check
-   *    the code, so a running stream is never affected by code expiry). When
-   *    the host stops answering we mark an outage; when it answers again we
-   *    reconnect straight away rather than waiting for a dead TCP connection
-   *    to time out. This works in every browser, whatever events it fires.
+   * 2. Host reachability. Every WATCHDOG_MS we ask /token-check (it checks the
+   *    token only, never the code, so a running stream is not affected by code
+   *    expiry). No answer: mark an outage. 403: the host was restarted and no
+   *    longer knows us, so go back to the code screen at once (the <img> often
+   *    fires no error for a dead stream, so nothing else would tell us). Answer
+   *    after an outage: reconnect straight away rather than waiting for a dead
+   *    TCP connection to time out. Works in every browser, whatever events fire.
    */
   function watchdog() {
     if (!playing || reconnectTimer !== null || checkInFlight) { return; }
@@ -251,10 +274,12 @@
     }
 
     checkInFlight = true;
-    request('/ping?t=' + now(), function (kind) {
+    checkToken(function (kind) {
       checkInFlight = false;
       if (!playing) { return; }
-      if (kind === 'network') {
+      if (kind === 'rejected') {
+        showPrompt(RESTARTED_MESSAGE);
+      } else if (kind === 'network') {
         outage = true;
         show(statusEl);
       } else if (outage) {
