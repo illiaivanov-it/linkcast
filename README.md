@@ -27,12 +27,21 @@ See `docs/known-limitations.md` for what it does not do.
 From this folder (`linkcast`):
 
 ```powershell
-python -m venv .venv
+py -3.13 -m venv .venv
 .venv\Scripts\activate
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
-For development (tests, linting) also run `pip install -r requirements-dev.txt`.
+For development (tests, linting, exe build) also run
+`python -m pip install -r requirements-dev.txt`.
+
+`py -3.13` picks Python 3.13 even when another version is the default
+`python`. Create the environment once. Running `venv` again over an existing
+`.venv` with a different Python version breaks the installed packages (for
+example `cannot import name '_imaging' from 'PIL'`). To start over, use
+`py -3.13 -m venv --clear .venv` and install the requirements again. If the
+`.venv` folder is moved, recreate it the same way: the `pip.exe` and similar
+launchers inside it keep the old path.
 
 ## Run
 
