@@ -9,6 +9,8 @@ until the agent stops. Nothing here ends a stream that is already running.
 
 import enum
 import hmac
+import logging
+import re
 import secrets
 import threading
 import time
@@ -16,6 +18,10 @@ from collections.abc import Callable
 from urllib.parse import parse_qs
 
 from host import config
+from host.limiter import AttemptLimiter
+
+# Security-relevant events; host/sessionlog.py attaches the file handler.
+audit = logging.getLogger("linkcast.audit")
 
 # Longest raw input we are willing to look at; anything longer cannot be a code.
 _MAX_INPUT_LENGTH = 64
@@ -42,6 +48,16 @@ def redact_code(code: str) -> str:
     value can never be echoed back in full.
     """
     return code[:2] if len(code) > 2 else ""
+
+
+_CODE_IN_TEXT = re.compile(r"((?:code|token)=)([^&\s'\"]*)")
+
+
+def scrub_log_text(text: str) -> str:
+    """Redact ``code=`` / ``token=`` values to their first 2 chars plus ``***``."""
+    return _CODE_IN_TEXT.sub(
+        lambda m: m.group(1) + redact_code(m.group(2)) + "***", text
+    )
 
 
 def generate_token() -> str:
@@ -141,21 +157,59 @@ _MESSAGES = {
 }
 
 
-def _first(query_string: str, name: str) -> str | None:
+def first_value(query_string: str, name: str) -> str | None:
     values = parse_qs(query_string).get(name)
     return values[0] if values else None
 
 
-def exchange_code(session: Session, query_string: str) -> tuple[int, str]:
+def exchange_code(
+    session: Session,
+    query_string: str,
+    ip: str = "",
+    limiter: AttemptLimiter | None = None,
+) -> tuple[int, str]:
     """Handle /check?code=...: trade a valid, unexpired code for a token.
 
-    Returns ``(200, token)`` or ``(403, message)``. No token is issued for a
-    missing, wrong or expired code. The code is the ENTRY pass; this is the
-    only place it is accepted.
+    Returns ``(200, token)``, ``(403, message)`` or ``(429, message)``. No token
+    is issued for a missing, wrong or expired code. The code is the ENTRY pass;
+    this is the only place it is accepted.
+
+    A locked-out IP gets 429 WITHOUT the code being checked, so a correct guess
+    during a lockout reveals nothing. Only WRONG codes count as failures:
+    MISSING is an empty field, and EXPIRED is only returned for the correct code.
     """
-    verdict = session.verify(_first(query_string, "code"))
+    if limiter is None:
+        return _exchange(session, query_string, ip, None)
+    with limiter.check_lock:
+        return _exchange(session, query_string, ip, limiter)
+
+
+def _exchange(
+    session: Session,
+    query_string: str,
+    ip: str,
+    limiter: AttemptLimiter | None,
+) -> tuple[int, str]:
+    if limiter is not None:
+        wait = limiter.retry_after(ip)
+        if wait:
+            return 429, f"Too many wrong codes. Wait {wait} seconds and try again."
+    verdict = session.verify(first_value(query_string, "code"))
     if verdict is Verdict.OK:
+        if limiter is not None:
+            limiter.record_success(ip)
         return 200, session.issue_token()
+    if verdict is Verdict.WRONG:
+        audit.info("rejected wrong code ip=%s", ip)
+        if limiter is not None and limiter.record_failure(ip):
+            audit.info(
+                "locked out ip=%s for %ss after %s wrong codes",
+                ip,
+                limiter.lockout_seconds,
+                limiter.limit,
+            )
+    elif verdict is Verdict.EXPIRED:
+        audit.info("rejected expired code ip=%s", ip)
     return 403, _MESSAGES[verdict]
 
 
@@ -164,7 +218,7 @@ def authorize_token(session: Session, query_string: str) -> tuple[int, str]:
 
     Code expiry plays no part here: a token works as long as the agent runs.
     """
-    if session.token_known(_first(query_string, "token")):
+    if session.token_known(first_value(query_string, "token")):
         return 200, "OK"
     return 403, _UNKNOWN_CONNECTION_MESSAGE
 

@@ -4,12 +4,14 @@ import argparse
 import logging
 import sys
 import threading
+from pathlib import Path
 
 from host import config
 from host.capture import CaptureThread, FrameHub
 from host.netinfo import find_lan_ip
 from host.server import LinkCastServer
 from host.session import Session, spaced
+from host.sessionlog import log_agent_started, log_agent_stopped, setup_file_log
 
 
 def positive_int(text: str) -> int:
@@ -46,7 +48,9 @@ def format_lifetime(seconds: float) -> str:
     return f"{seconds} second{'' if seconds == 1 else 's'}"
 
 
-def print_banner(ip: str, ip_found: bool, session: Session) -> None:
+def print_banner(
+    ip: str, ip_found: bool, session: Session, log_path: Path | None = None
+) -> None:
     # The banner is the ONE place the full code is printed, on purpose: the
     # instructor reads it aloud. Request logging never shows it.
     print()
@@ -64,6 +68,8 @@ def print_banner(ip: str, ip_found: bool, session: Session) -> None:
     print(f"  The code can be used to connect for the next {lifetime}.")
     print("  Displays already connected are never cut off.")
     print("  Restart this program to get a new code.  Press Ctrl+C to stop.")
+    if log_path is not None:
+        print(f"  Log file: {log_path}")
     if not ip_found:
         print()
         print("  WARNING: no LAN address was found (not connected to a network?).")
@@ -89,9 +95,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+    log_path = setup_file_log()
     capture.start()
     ip, ip_found = find_lan_ip()
-    print_banner(ip, ip_found, session)
+    print_banner(ip, ip_found, session, log_path)
+    log_agent_started(config.PORT, session.code, args.code_ttl)
 
     # serve_forever runs in a worker thread; the main thread only waits, in
     # short slices, so Ctrl+C (KeyboardInterrupt) is delivered promptly on
@@ -112,6 +120,8 @@ def main(argv: list[str] | None = None) -> int:
         server.server_close()
         worker.join(5)
         capture.join(5)
+        server.tracker.end_all()
+        log_agent_stopped()
     print("Stopped.")
     return 0
 

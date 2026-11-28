@@ -8,15 +8,25 @@ scrubbed (see ``scrub_log_text``) so only ``redact_code`` output can appear.
 import json
 import logging
 import os
-import re
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from host import config
 from host.capture import FrameHub
-from host.session import Session, authorize_token, exchange_code, redact_code
+from host.limiter import AttemptLimiter
+from host.session import (
+    Session,
+    audit,
+    authorize_token,
+    exchange_code,
+    first_value,
+    redact_code,
+    scrub_log_text,
+)
+from host.sessionlog import SessionTracker
 
 log = logging.getLogger("linkcast.http")
 
@@ -38,14 +48,6 @@ _DISCONNECT_ERRORS = (
     ConnectionAbortedError,
     TimeoutError,
 )
-_CODE_IN_TEXT = re.compile(r"((?:code|token)=)([^&\s'\"]*)")
-
-
-def scrub_log_text(text: str) -> str:
-    """Redact ``code=`` / ``token=`` values to their first 2 chars plus ``***``."""
-    return _CODE_IN_TEXT.sub(
-        lambda m: m.group(1) + redact_code(m.group(2)) + "***", text
-    )
 
 
 def resolve_static(url_path: str) -> Path | None:
@@ -73,7 +75,22 @@ class LinkCastServer(ThreadingHTTPServer):
     def __init__(self, address: tuple[str, int], session: Session, hub: FrameHub):
         self.session = session
         self.hub = hub
+        self.limiter = AttemptLimiter(
+            config.ATTEMPT_LIMIT,
+            config.ATTEMPT_WINDOW_SECONDS,
+            config.ATTEMPT_LOCKOUT_SECONDS,
+        )
+        self.tracker = SessionTracker(config.SESSION_END_GRACE_SECONDS)
+        self._last_sweep = 0.0
         super().__init__(address, Handler)
+
+    def service_actions(self) -> None:
+        # Called by serve_forever every poll interval; end idle sessions at
+        # most once a second.
+        now = time.monotonic()
+        if now - self._last_sweep >= 1.0:
+            self._last_sweep = now
+            self.tracker.sweep()
 
     def handle_error(self, request, client_address) -> None:
         if isinstance(sys.exc_info()[1], _DISCONNECT_ERRORS):
@@ -98,8 +115,13 @@ class Handler(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         if parts.path == "/check":
             # The ONLY place a code is accepted; a good code returns a token.
-            status, body = exchange_code(self.server.session, parts.query)
-            self._send_text(status, body)
+            server = self.server
+            ip = self.client_address[0]
+            status, body = exchange_code(
+                server.session, parts.query, ip, server.limiter
+            )
+            retry = server.limiter.retry_after(ip) if status == 429 else None
+            self._send_text(status, body, retry_after=retry)
         elif parts.path == "/token-check":
             # Reconnect pre-check: 200 if the token is known, else 403.
             status, body = authorize_token(self.server.session, parts.query)
@@ -151,9 +173,18 @@ class Handler(BaseHTTPRequestHandler):
         # Needs a known token (not a code). Code expiry is irrelevant here, and
         # once open the stream runs until the viewer leaves or the agent stops.
         status, message = authorize_token(self.server.session, query)
+        token = first_value(query, "token") or ""
         if status != 200:
+            # Logged here but not for /token-check, which the viewer polls every
+            # 2 s: a restarted agent gets one line per reconnecting display.
+            audit.info(
+                "rejected unknown token ip=%s token=%s***",
+                self.client_address[0],
+                redact_code(token),
+            )
             self._send_text(status, message)
             return
+        self.server.tracker.stream_opened(token, self.client_address[0])
         hub = self.server.hub
         self.send_response(200)
         self.send_header(
@@ -180,14 +211,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.flush()
         except _DISCONNECT_ERRORS:
             pass  # viewer closed the page or lost the network
+        finally:
+            self.server.tracker.stream_closed(token)
 
     # --- helpers -----------------------------------------------------------
 
-    def _send_text(self, status: int, text: str) -> None:
+    def _send_text(
+        self, status: int, text: str, retry_after: int | None = None
+    ) -> None:
         body = text.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if retry_after is not None:
+            self.send_header("Retry-After", str(retry_after))
         self.end_headers()
         self.wfile.write(body)

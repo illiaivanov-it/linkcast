@@ -60,7 +60,10 @@ used to connect (a positive whole number). Without it the default from
 **Firewall:** the host needs an allowed inbound port (8080 by default). In
 classrooms IT sets this with a single rule; on first run Windows shows a dialog
 that someone has to allow manually. LinkCast never changes firewall rules and
-never asks for administrator rights.
+never asks for administrator rights. Allow the **port** (TCP 8080), not the
+program file: a rule tied to the program's path stops matching when the path
+changes, for example when LinkCast runs from a USB stick that gets a different
+drive letter in another port.
 
 If the machine has several network adapters (VPN, virtual switches) and the
 printed address is not the classroom one, use the right address by hand. If no
@@ -80,6 +83,11 @@ Everything adjustable is in one file: `host/config.py`.
 | `CODE_LIFETIME_SECONDS` | 3600 | How long the code works as an entry pass (override at launch with `--code-ttl SECONDS`) |
 | `VIEWER_STALL_MIN_LOADS` | 10 | PRELIMINARY: load events needed before the viewer trusts frame-stall detection |
 | `VIEWER_STALL_TIMEOUT_MS` | 6000 | PRELIMINARY: silence (ms) after which a stalled stream is reconnected |
+| `ATTEMPT_LIMIT` | 5 | Wrong codes from one address within `ATTEMPT_WINDOW_SECONDS` before that address is locked out |
+| `ATTEMPT_WINDOW_SECONDS` | 60 | Window for counting wrong codes |
+| `ATTEMPT_LOCKOUT_SECONDS` | 60 | How long a locked-out address gets HTTP 429 |
+| `SESSION_END_GRACE_SECONDS` | 60 | A display that reconnects within this time continues the same session in the log |
+| `LOG_MAX_BYTES`, `LOG_BACKUP_COUNT` | 1,000,000, 3 | Log file size before rotation, and how many old files are kept |
 
 The two `VIEWER_STALL_*` values are guesses to be confirmed in the classroom test
 on the real TV browser (see `docs/known-limitations.md`).
@@ -113,13 +121,53 @@ Consequences:
   reconnects keep working after expiry.
 - There is no automatic code rotation in Milestone 1: one code per agent run.
   Restarting the agent gives a new code and invalidates all tokens; displays
-  then show the code prompt with "The host was restarted. Enter the new code."
+  then show the code prompt with "The host was restarted or stopped. Enter the
+  new code."
 - Refreshing the viewer page forgets the token, so the code is needed again.
   After expiry that code is rejected as expired.
 - `/stream` does not accept a code, only a token.
 
 The request log never prints a full code or token (only the first 2 characters,
 see `redact_code` in `host/session.py`).
+
+## Attempt limit
+
+Five wrong codes from one address within 60 seconds lock that address out of
+`/check` for 60 seconds. During the lockout every attempt, even the correct
+code, gets HTTP 429 and the display shows "Too many wrong codes. Wait N seconds
+and try again." A correct code clears the count, so a single typo goes
+unnoticed. Missing and expired codes are not counted. The numbers are in
+`host/config.py`; what they mean for guessing the code is in
+`docs/known-limitations.md`.
+
+## Log file
+
+The agent writes an event log to
+
+```
+%LOCALAPPDATA%\LinkCast\logs\linkcast.log
+```
+
+which is `C:\Users\<user name>\AppData\Local\LinkCast\logs\linkcast.log`.
+The banner prints the exact path. The file stays after the agent is closed and
+is meant for working out what happened when an instructor reports "it does not
+work". It is rotated at about 1 MB, keeping three old files
+(`linkcast.log.1` to `.3`).
+
+What is written, one line each:
+
+- agent started (port, redacted code, code lifetime) and agent stopped;
+- a wrong code, an expired code, an unknown token at `/stream`, with the
+  viewer's IP address;
+- a lockout, once when it starts (not every 429 after it, so a flood of
+  attempts cannot push older lines out of the file);
+- one line per display session when it ends: redacted token, viewer IP, start,
+  end and duration. A display that reconnects within 60 seconds (Wi-Fi drop)
+  stays in the same session.
+
+Codes and tokens are redacted the same way as on the console (`code=43***`,
+`token=Kv***`). The file is kept on the instructor's machine, not next to the
+program, so it does not travel on a USB stick with viewers' IP addresses in it.
 
 ## Manual acceptance test
 
@@ -140,8 +188,8 @@ laptop is fine for a first run; the real classroom display later).
    streaming, open the URL in a third tab: the code page must still load at
    once. A viewer must never block the others.
 6. **Network drop.** On the host, unplug the network cable (or turn off Wi-Fi)
-   for about 20 seconds, then plug it back in. Expect "Reconnecting..." in the
-   corner of the viewer and then the stream returning by itself, without
+   for about 20 seconds, then plug it back in. Expect a "Reconnecting..." bar
+   across the top of the viewer and then the stream returning by itself, without
    touching the viewer. (The code must still be inside its lifetime.)
 7. **Code expiry.** Start the agent with `python -m host --code-ttl 60` (the
    banner shows "60 seconds"/"1 minute"). Connect a viewer with the code, then
@@ -154,6 +202,24 @@ laptop is fine for a first run; the real classroom display later).
 8. **Clean stop.** Press Ctrl+C in the agent window. Expect it to stop within a
    second or two. Start it again at once: it must start without a "port in
    use" error.
+9. **Attempt limit.** On a new viewer enter a wrong code five times. The sixth
+   attempt, even with the correct code, shows "Too many wrong codes. Wait N
+   seconds and try again." After a minute the correct code works.
+10. **Return to the code screen on 403.** Each of these must end on the code
+    screen with "The host was restarted or stopped. Enter the new code." in
+    large letters, readable from the back of the room. No endless
+    "Reconnecting..." and no frozen picture:
+    a. network drop of 30 seconds on the host: the stream comes back by itself
+       (token still valid, so no code screen here);
+    b. agent restarted while a viewer is streaming: code screen;
+    c. agent stopped for a full minute during a stream, then started:
+       "Reconnecting..." while it is down, code screen within a few seconds
+       of the restart.
+    Repeat b at least three times in a row with the same viewer, entering the
+    new code each time. It must return to the code screen **every** time.
+11. **Log file.** Open the log file printed in the banner. Expect the
+    "agent started" line, the wrong codes and the lockout from step 9, a
+    session line per display, and no full code or token anywhere.
 
 ## Tests and code checks
 
@@ -167,7 +233,8 @@ python -m bandit -r host -c pyproject.toml
 ```
 
 The unit tests cover code generation, expiry, rejection of missing, wrong and
-expired codes, the code-for-token exchange, log redaction and the launch flag.
+expired codes, the code-for-token exchange, the attempt limit, session tracking,
+log redaction (console and log file) and the launch flag.
 Manual test results are in `docs/test-results.md`. Capture, the browser and the network are
 checked by hand using the steps above.
 

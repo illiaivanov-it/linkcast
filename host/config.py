@@ -48,8 +48,8 @@ VIEWER_STALL_TIMEOUT_MS = 6000
 # Digits only on purpose: a TV remote has a number pad but typing letters means
 # multi-tap or an on-screen keyboard. Digits are also unambiguous when read
 # aloud (no O/0, I/l/1 confusion), and the phone-style keypad is what the
-# viewer's input field brings up. 6 digits = 1,000,000 combinations; attempt
-# limiting is planned for Milestone 2.
+# viewer's input field brings up. 6 digits = 1,000,000 combinations; guessing is
+# slowed by the attempt limit below.
 CODE_ALPHABET = "0123456789"
 CODE_LENGTH = 6
 
@@ -57,3 +57,22 @@ CODE_LENGTH = 6
 # It is checked only when a viewer connects (page unlock, opening /stream).
 # A stream that is already running is never cut when the code expires.
 CODE_LIFETIME_SECONDS = 3600
+
+# --- Attempt limiting ------------------------------------------------------
+# Wrong codes on /check are counted per client IP. ATTEMPT_LIMIT wrong codes
+# within ATTEMPT_WINDOW_SECONDS lock that IP out for ATTEMPT_LOCKOUT_SECONDS
+# (HTTP 429, even for a correct code). A correct code clears the IP's count.
+# 5 per minute leaves room for typos but makes guessing 10**6 codes hopeless.
+ATTEMPT_LIMIT = 5
+ATTEMPT_WINDOW_SECONDS = 60
+ATTEMPT_LOCKOUT_SECONDS = 60
+
+# --- Session log -----------------------------------------------------------
+# Events (start/stop, rejections, lockouts, one line per finished session) go to
+# %LOCALAPPDATA%\LinkCast\logs\linkcast.log. Request lines stay console-only.
+LOG_MAX_BYTES = 1_000_000
+LOG_BACKUP_COUNT = 3
+
+# A display that reconnects within this many seconds of its last stream closing
+# (Wi-Fi drop, TV hiccup) continues the same session instead of starting a new one.
+SESSION_END_GRACE_SECONDS = 60
