@@ -30,7 +30,11 @@ from host.sessionlog import SessionTracker
 
 log = logging.getLogger("linkcast.http")
 
-VIEWER_DIR = (Path(__file__).resolve().parent.parent / "viewer").resolve()
+if getattr(sys, "frozen", False):
+    # Packaged exe: PyInstaller unpacks bundled data to a temp folder.
+    VIEWER_DIR = (Path(sys._MEIPASS) / "viewer").resolve()  # type: ignore[attr-defined]
+else:
+    VIEWER_DIR = (Path(__file__).resolve().parent.parent / "viewer").resolve()
 
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",

@@ -1,4 +1,4 @@
-# LinkCast (Milestone 1)
+# LinkCast
 
 LinkCast replaces hardware screen-sharing dongles in classrooms with a network
 service. The instructor runs a small agent on their own Windows machine. The
@@ -12,8 +12,7 @@ stays on the campus LAN: no cloud, no accounts, no extra hardware.
 
 **Context:** senior capstone project, INF490, Fort Hays State University
 
-Milestone 1 only proves the transport works end to end. See
-`docs/known-limitations.md` for what it does not do.
+See `docs/known-limitations.md` for what it does not do.
 
 ## Requirements
 
@@ -53,6 +52,29 @@ it, run `.venv\Scripts\pythonw LinkCast.pyw` instead.
 - **Minimise.** The window goes to the taskbar and sharing continues.
 - **Close (X).** Stops the agent completely and frees the port. No process is
   left running.
+
+### Packaged exe (no Python needed)
+
+`LinkCast.exe` is a single file that contains Python, the agent and the viewer
+page. Copy it anywhere, for example to a USB stick, and double-click it. The
+same window opens; there is no console window. It writes nothing next to
+itself: the log goes to `%LOCALAPPDATA%\LinkCast\logs\` on the machine it runs
+on. Settings are built in, so changing `host/config.py` means building the exe
+again. `--console` is ignored by the exe (it has no console); use the source
+run for console mode.
+
+The first start takes a few seconds longer than later ones, because the exe
+unpacks itself to a temporary folder.
+
+To build it (development machine, virtual environment with
+`requirements-dev.txt` installed):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build-exe.ps1
+```
+
+The result is `dist\LinkCast.exe` (about 17 MB). The build is described in
+`LinkCast.spec`. `build\` and `dist\` are not committed.
 
 ### Console mode
 
@@ -138,7 +160,7 @@ Consequences:
 
 - A running stream is never cut when the code expires, and automatic
   reconnects keep working after expiry.
-- There is no automatic code rotation in Milestone 1: one code per agent run.
+- There is no automatic code rotation: one code per agent run.
   Restarting the agent gives a new code and invalidates all tokens; displays
   then show the code prompt with "The host was restarted or stopped. Enter the
   new code."
@@ -266,7 +288,8 @@ checked by hand using the steps above.
 ```
 host/      capture, session code handling, HTTP server, attempt limit,
            event log, launch window (gui.py)
-LinkCast.pyw  launcher: opens the window without a console
+LinkCast.pyw  launcher: opens the window without a console (also the exe entry)
+LinkCast.spec, build-exe.ps1  build of the single-file LinkCast.exe
 viewer/    static viewer page (index.html, viewer.css, viewer.js)
 docs/      known limitations and manual test results
 tests/     unit tests

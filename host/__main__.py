@@ -106,7 +106,9 @@ def run_console(agent: Agent, log_path: Path | None) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    use_window = not args.console
+    # The packaged exe has no console to print to, so --console would leave an
+    # invisible process running; always open the window there.
+    use_window = not args.console or getattr(sys, "frozen", False)
     if use_window:
         try:
             import tkinter  # noqa: F401
