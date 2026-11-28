@@ -41,8 +41,27 @@ For development (tests, linting) also run `pip install -r requirements-dev.txt`.
 python -m host
 ```
 
-No arguments and no configuration file. The agent prints the address to open on
-the display and the session code, written to be read aloud:
+This opens the LinkCast window and starts sharing at once. The window shows,
+in large type, the address to open on the display and the session code (with
+spaces, to be read aloud), how long the code still works for new displays, and
+how many displays are connected. To open the window without a console behind
+it, run `.venv\Scripts\pythonw LinkCast.pyw` instead.
+
+- **Stop / Start.** Stop asks for confirmation, then stops sharing: connected
+  displays go back to the code screen. Start begins a new run with a **new
+  code**; old displays need the new code.
+- **Minimise.** The window goes to the taskbar and sharing continues.
+- **Close (X).** Stops the agent completely and frees the port. No process is
+  left running.
+
+### Console mode
+
+```powershell
+python -m host --console
+```
+
+The same agent without a window, as in Milestone 1. It prints the address to
+open on the display and the session code, written to be read aloud:
 
 ```
   1. On the classroom display, open this address in the browser:
@@ -53,7 +72,7 @@ the display and the session code, written to be read aloud:
 
 Press Ctrl+C to stop. The port is released.
 
-Optional: `python -m host --code-ttl 60` sets how many seconds the code can be
+Optional, in both modes: `python -m host --code-ttl 60` sets how many seconds the code can be
 used to connect (a positive whole number). Without it the default from
 `host/config.py` is used (3600). Handy for testing expiry quickly.
 
@@ -174,8 +193,10 @@ program, so it does not travel on a USB stick with viewers' IP addresses in it.
 Use the host machine plus a second device on the same network (a phone or
 laptop is fine for a first run; the real classroom display later).
 
-1. **Start.** Run `python -m host`. Expect a banner with a LAN URL (your real
-   IP, not `localhost` or `0.0.0.0`) and a code with spaces between the digits.
+1. **Start.** Run `python -m host`. Expect the LinkCast window with a LAN URL
+   (your real IP, not `localhost` or `0.0.0.0`), a code with spaces between the
+   digits and "Displays connected: 0". (`--console` prints the same as a
+   banner.)
 2. **Code prompt.** On the second device open the printed URL. Expect a black
    page with a large code field and a Connect button.
 3. **Wrong code.** Type a wrong code and press Connect (or Enter). Expect a
@@ -199,9 +220,11 @@ laptop is fine for a first run; the real classroom display later).
       even though the code has expired (it reconnects with its token);
    c. refreshing the viewer page asks for the code again, and the old code is
       rejected with "expired".
-8. **Clean stop.** Press Ctrl+C in the agent window. Expect it to stop within a
-   second or two. Start it again at once: it must start without a "port in
-   use" error.
+8. **Clean stop.** Close the LinkCast window with X (in console mode: Ctrl+C).
+   Expect it to stop within a second or two, with no LinkCast or python
+   process left in Task Manager. Start it again at once: it must start without
+   a "port in use" error. Also check Stop then Start inside the window: the
+   code changes and a connected display returns to the code screen.
 9. **Attempt limit.** On a new viewer enter a wrong code five times. The sixth
    attempt, even with the correct code, shows "Too many wrong codes. Wait N
    seconds and try again." After a minute the correct code works.
@@ -241,7 +264,9 @@ checked by hand using the steps above.
 ## Layout
 
 ```
-host/      capture, session code handling, HTTP server
+host/      capture, session code handling, HTTP server, attempt limit,
+           event log, launch window (gui.py)
+LinkCast.pyw  launcher: opens the window without a console
 viewer/    static viewer page (index.html, viewer.css, viewer.js)
 docs/      known limitations and manual test results
 tests/     unit tests

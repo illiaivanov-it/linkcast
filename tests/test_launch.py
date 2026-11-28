@@ -25,3 +25,13 @@ def test_format_lifetime():
     assert format_lifetime(60) == "1 minute"
     assert format_lifetime(5) == "5 seconds"
     assert format_lifetime(90) == "90 seconds"
+
+
+def test_console_flag_default_off():
+    assert parse_args([]).console is False
+
+
+def test_console_flag_with_ttl():
+    args = parse_args(["--console", "--code-ttl", "60"])
+    assert args.console is True
+    assert args.code_ttl == 60

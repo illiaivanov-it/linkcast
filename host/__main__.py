@@ -2,16 +2,14 @@
 
 import argparse
 import logging
+import os
 import sys
-import threading
 from pathlib import Path
 
 from host import config
-from host.capture import CaptureThread, FrameHub
-from host.netinfo import find_lan_ip
-from host.server import LinkCastServer
+from host.agent import Agent
 from host.session import Session, spaced
-from host.sessionlog import log_agent_started, log_agent_stopped, setup_file_log
+from host.sessionlog import setup_file_log
 
 
 def positive_int(text: str) -> int:
@@ -35,6 +33,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         metavar="SECONDS",
         help="how long the code can be used to connect "
         f"(default {config.CODE_LIFETIME_SECONDS}); handy for testing expiry",
+    )
+    parser.add_argument(
+        "--console",
+        action="store_true",
+        help="run in this console instead of opening the window",
     )
     return parser.parse_args(argv)
 
@@ -77,16 +80,9 @@ def print_banner(
     print(flush=True)
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = parse_args(argv)
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S"
-    )
-    session = Session(lifetime=args.code_ttl)
-    hub = FrameHub()
-    capture = CaptureThread(hub)
+def run_console(agent: Agent, log_path: Path | None) -> int:
     try:
-        server = LinkCastServer((config.BIND_ADDRESS, config.PORT), session, hub)
+        agent.start()
     except OSError as exc:
         print(f"Could not listen on port {config.PORT}: {exc}", file=sys.stderr)
         print(
@@ -94,36 +90,47 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
-
-    log_path = setup_file_log()
-    capture.start()
-    ip, ip_found = find_lan_ip()
-    print_banner(ip, ip_found, session, log_path)
-    log_agent_started(config.PORT, session.code, args.code_ttl)
-
-    # serve_forever runs in a worker thread; the main thread only waits, in
-    # short slices, so Ctrl+C (KeyboardInterrupt) is delivered promptly on
-    # Windows, where a blocking call in the main thread would swallow it.
-    worker = threading.Thread(
-        target=server.serve_forever, kwargs={"poll_interval": 0.25}, name="http"
-    )
-    worker.start()
+    print_banner(agent.ip, agent.ip_found, agent.session, log_path)
+    # The main thread only waits, in short slices, so Ctrl+C (KeyboardInterrupt)
+    # is delivered promptly on Windows, where a blocking call would swallow it.
     try:
-        while worker.is_alive():
-            worker.join(0.5)
+        while agent.wait(0.5):
+            pass
     except KeyboardInterrupt:
         print("\nStopping LinkCast...")
     finally:
-        hub.close()  # wake every waiting stream handler so it can exit
-        capture.stop()
-        server.shutdown()
-        server.server_close()
-        worker.join(5)
-        capture.join(5)
-        server.tracker.end_all()
-        log_agent_stopped()
+        agent.stop()
     print("Stopped.")
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    use_window = not args.console
+    if use_window:
+        try:
+            import tkinter  # noqa: F401
+        except ImportError:
+            print("The window needs tkinter, which is missing; using the console.")
+            use_window = False
+    if use_window:
+        # A windowed launch (pythonw, windowed exe) has no stdout/stderr; print
+        # and stdlib error reports would fail on None.
+        if sys.stdout is None:
+            sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+        if sys.stderr is None:
+            sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+    if sys.stderr is not None:
+        logging.basicConfig(
+            level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S"
+        )
+    log_path = setup_file_log()  # once per process, not per Start
+    agent = Agent(args.code_ttl)
+    if use_window:
+        from host.gui import run_window
+
+        return run_window(agent, log_path)
+    return run_console(agent, log_path)
 
 
 if __name__ == "__main__":
