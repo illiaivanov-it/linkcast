@@ -138,8 +138,8 @@ fire per frame, some only once). The viewer only trusts frame-timeout detection
 once a connection has produced `VIEWER_STALL_MIN_LOADS` load events. Too low a
 value can cause a reconnect loop on a browser that fires a few events and then
 stops; too high disables stall detection (the host-reachability check still
-works). They are isolated in one place before the classroom test and will be
-confirmed and tuned after it.
+works). The November 3 session confirmed that the stream plays on the display,
+but the thresholds were not tuned there.
 
 ## Not done yet
 
