@@ -14,6 +14,13 @@ stays on the campus LAN: no cloud, no accounts, no extra hardware.
 
 See `docs/known-limitations.md` for what it does not do.
 
+## For instructors
+
+1. Start LinkCast (`LinkCast.exe`, or `python -m host`). A window opens.
+2. On the classroom display, open the address shown in the window.
+3. Enter the code shown in the window. It works for one hour; connected displays keep working after that.
+4. Stop ends the session for every display. The **i** button in the window shows these steps.
+
 ## Requirements
 
 - Host: Windows 10/11, Python 3.13 or newer
@@ -35,64 +42,26 @@ python -m pip install -r requirements.txt
 For development (tests, linting, exe build) also run
 `python -m pip install -r requirements-dev.txt`.
 
-`py -3.13` picks Python 3.13 even when another version is the default
-`python`. Create the environment once. Running `venv` again over an existing
-`.venv` with a different Python version breaks the installed packages (for
-example `cannot import name '_imaging' from 'PIL'`). To start over, use
-`py -3.13 -m venv --clear .venv` and install the requirements again. If the
-`.venv` folder is moved, recreate it the same way: the `pip.exe` and similar
-launchers inside it keep the old path.
-
 ## Run
 
+From this folder (`linkcast`), in a new PowerShell window:
+
 ```powershell
+.venv\Scripts\activate
 python -m host
 ```
 
-This opens the LinkCast window and starts sharing at once. The window shows,
-in large type, the address to open on the display and the session code (with
-spaces, to be read aloud), how long the code still works for new displays, and
-how many displays are connected. To open the window without a console behind
-it, run `.venv\Scripts\pythonw LinkCast.pyw` instead.
+The prompt must start with `(.venv)`. Without it `python` is the system Python
+and fails with `No module named 'mss'`. Without activating, use
+`.venv\Scripts\python -m host`.
 
-- **Stop / Start.** Stop asks for confirmation, then stops sharing: connected
-  displays go back to the code screen. Start begins a new run with a **new
-  code**; old displays need the new code.
-- **Minimise.** The window goes to the taskbar and sharing continues.
-- **Close (X).** Stops the agent completely and frees the port. No process is
-  left running.
+This opens the LinkCast window and starts sharing. The window shows the address
+to open on the display, the session code, how long the code still works and how
+many displays are connected. Stop asks for confirmation; Start begins a new run
+with a new code. Minimising keeps sharing; closing the window stops the agent.
 
-### Packaged exe (no Python needed)
-
-`LinkCast.exe` is a single file that contains Python, the agent and the viewer
-page. Copy it anywhere, for example to a USB stick, and double-click it. The
-same window opens; there is no console window. It writes nothing next to
-itself: the log goes to `%LOCALAPPDATA%\LinkCast\logs\` on the machine it runs
-on. Settings are built in, so changing `host/config.py` means building the exe
-again. `--console` is ignored by the exe (it has no console); use the source
-run for console mode.
-
-The first start takes a few seconds longer than later ones, because the exe
-unpacks itself to a temporary folder.
-
-To build it (development machine, virtual environment with
-`requirements-dev.txt` installed):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File build-exe.ps1
-```
-
-The result is `dist\LinkCast.exe` (about 17 MB). The build is described in
-`LinkCast.spec`. `build\` and `dist\` are not committed.
-
-### Console mode
-
-```powershell
-python -m host --console
-```
-
-The same agent without a window, as in Milestone 1. It prints the address to
-open on the display and the session code, written to be read aloud:
+`python -m host --console` runs the same agent without a window, as in
+Milestone 1. It prints the address and the code, written to be read aloud:
 
 ```
   1. On the classroom display, open this address in the browser:
@@ -103,17 +72,19 @@ open on the display and the session code, written to be read aloud:
 
 Press Ctrl+C to stop. The port is released.
 
-Optional, in both modes: `python -m host --code-ttl 60` sets how many seconds the code can be
+Optional: `python -m host --code-ttl 60` sets how many seconds the code can be
 used to connect (a positive whole number). Without it the default from
 `host/config.py` is used (3600). Handy for testing expiry quickly.
+
+**Exe.** `dist\LinkCast.exe` is the same agent packed into one file that runs
+without Python installed. Build it with
+`powershell -ExecutionPolicy Bypass -File build-exe.ps1`.
 
 **Firewall:** the host needs an allowed inbound port (8080 by default). In
 classrooms IT sets this with a single rule; on first run Windows shows a dialog
 that someone has to allow manually. LinkCast never changes firewall rules and
-never asks for administrator rights. Allow the **port** (TCP 8080), not the
-program file: a rule tied to the program's path stops matching when the path
-changes, for example when LinkCast runs from a USB stick that gets a different
-drive letter in another port.
+never asks for administrator rights. The rule should allow the port, not a
+program path.
 
 If the machine has several network adapters (VPN, virtual switches) and the
 printed address is not the classroom one, use the right address by hand. If no
@@ -183,41 +154,18 @@ see `redact_code` in `host/session.py`).
 ## Attempt limit
 
 Five wrong codes from one address within 60 seconds lock that address out of
-`/check` for 60 seconds. During the lockout every attempt, even the correct
-code, gets HTTP 429 and the display shows "Too many wrong codes. Wait N seconds
-and try again." A correct code clears the count, so a single typo goes
-unnoticed. Missing and expired codes are not counted. The numbers are in
-`host/config.py`; what they mean for guessing the code is in
-`docs/known-limitations.md`.
+`/check` for 60 seconds (HTTP 429, even for the correct code). A correct code
+clears the count. See `docs/known-limitations.md` for what this means for
+guessing the code.
 
 ## Log file
 
-The agent writes an event log to
-
-```
-%LOCALAPPDATA%\LinkCast\logs\linkcast.log
-```
-
-which is `C:\Users\<user name>\AppData\Local\LinkCast\logs\linkcast.log`.
-The banner prints the exact path. The file stays after the agent is closed and
-is meant for working out what happened when an instructor reports "it does not
-work". It is rotated at about 1 MB, keeping three old files
-(`linkcast.log.1` to `.3`).
-
-What is written, one line each:
-
-- agent started (port, redacted code, code lifetime) and agent stopped;
-- a wrong code, an expired code, an unknown token at `/stream`, with the
-  viewer's IP address;
-- a lockout, once when it starts (not every 429 after it, so a flood of
-  attempts cannot push older lines out of the file);
-- one line per display session when it ends: redacted token, viewer IP, start,
-  end and duration. A display that reconnects within 60 seconds (Wi-Fi drop)
-  stays in the same session.
-
-Codes and tokens are redacted the same way as on the console (`code=43***`,
-`token=Kv***`). The file is kept on the instructor's machine, not next to the
-program, so it does not travel on a USB stick with viewers' IP addresses in it.
+Events are written to `%LOCALAPPDATA%\LinkCast\logs\linkcast.log`
+(`C:\Users\<user name>\AppData\Local\LinkCast\logs\linkcast.log`), rotated at
+about 1 MB. One line each for: agent start and stop, a wrong or expired code,
+an unknown token, a lockout, and each display session (viewer IP, start, end,
+duration). Codes and tokens are redacted as on the console (`code=43***`,
+`token=Kv***`).
 
 ## Manual acceptance test
 
@@ -259,21 +207,14 @@ laptop is fine for a first run; the real classroom display later).
 9. **Attempt limit.** On a new viewer enter a wrong code five times. The sixth
    attempt, even with the correct code, shows "Too many wrong codes. Wait N
    seconds and try again." After a minute the correct code works.
-10. **Return to the code screen on 403.** Each of these must end on the code
-    screen with "The host was restarted or stopped. Enter the new code." in
-    large letters, readable from the back of the room. No endless
-    "Reconnecting..." and no frozen picture:
-    a. network drop of 30 seconds on the host: the stream comes back by itself
-       (token still valid, so no code screen here);
-    b. agent restarted while a viewer is streaming: code screen;
-    c. agent stopped for a full minute during a stream, then started:
-       "Reconnecting..." while it is down, code screen within a few seconds
-       of the restart.
-    Repeat b at least three times in a row with the same viewer, entering the
-    new code each time. It must return to the code screen **every** time.
-11. **Log file.** Open the log file printed in the banner. Expect the
-    "agent started" line, the wrong codes and the lockout from step 9, a
-    session line per display, and no full code or token anywhere.
+10. **Return to the code screen.** a) Network drop of 30 seconds: the stream
+    comes back by itself. b) Agent restarted during a stream: the viewer shows
+    the code screen with "The host was restarted or stopped. Enter the new
+    code." c) Agent stopped for a minute, then started: "Reconnecting..."
+    meanwhile, then the code screen. Repeat b three times in a row: it must
+    return to the code screen every time.
+11. **Log file.** The log shows the wrong codes and lockout from step 9, a
+    session line per display, and no full code or token.
 
 ## Tests and code checks
 
@@ -295,10 +236,7 @@ checked by hand using the steps above.
 ## Layout
 
 ```
-host/      capture, session code handling, HTTP server, attempt limit,
-           event log, launch window (gui.py)
-LinkCast.pyw  launcher: opens the window without a console (also the exe entry)
-LinkCast.spec, build-exe.ps1  build of the single-file LinkCast.exe
+host/      capture, session code, HTTP server, attempt limit, log, window
 viewer/    static viewer page (index.html, viewer.css, viewer.js)
 docs/      known limitations and manual test results
 tests/     unit tests

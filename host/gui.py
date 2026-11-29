@@ -15,6 +15,21 @@ WRAP = 620
 CODE_COLOR = "#000000"
 EXPIRED_CODE_COLOR = "#9a9a9a"
 
+HELP_TEXT = """\
+LinkCast shows your screen on the classroom display.
+
+1. On the display, open the address shown in this window.
+2. Enter the code shown in this window.
+
+The code works for one hour. A display that is already connected keeps
+working after that.
+
+If the display asks for a code again, read the new one from this window.
+
+Stop ends the session for every connected display.
+
+Log file for IT: %LOCALAPPDATA%\\LinkCast\\logs\\linkcast.log"""
+
 
 def code_status_text(seconds_left: float) -> str:
     seconds = int(seconds_left)
@@ -41,6 +56,17 @@ class LaunchWindow:
         # text changes (running, expired, stopped).
         root.minsize(680, 0)
         # Minimising needs no handling: the agent runs in its own threads.
+
+        # Always available, also while not sharing; placed in the corner so it
+        # does not shift the centred layout.
+        self.help_window: tk.Toplevel | None = None
+        tk.Button(
+            root,
+            text="i",
+            font=("Segoe UI", 11, "bold"),
+            width=3,
+            command=self.show_help,
+        ).place(relx=1.0, x=-8, y=8, anchor="ne")
 
         pad = {"padx": 24}
         self.open_heading = tk.Label(root, font=("Segoe UI", 14))
@@ -71,6 +97,24 @@ class LaunchWindow:
         tk.Label(root, text=log_text, font=("Segoe UI", 8), fg="#555555").pack(
             pady=(0, 8), **pad
         )
+
+    def show_help(self) -> None:
+        # One panel only: a second click just brings the open one forward.
+        if self.help_window is not None and self.help_window.winfo_exists():
+            self.help_window.lift()
+            self.help_window.focus_set()
+            return
+        win = tk.Toplevel(self.root)
+        win.title("LinkCast help")
+        win.transient(self.root)
+        win.resizable(False, False)
+        tk.Label(
+            win, text=HELP_TEXT, font=("Segoe UI", 12), justify="left", anchor="w"
+        ).pack(padx=24, pady=(20, 12), anchor="w")
+        tk.Button(
+            win, text="Close", font=("Segoe UI", 12), width=10, command=win.destroy
+        ).pack(pady=(0, 16))
+        self.help_window = win
 
     def start_agent(self) -> None:
         try:
