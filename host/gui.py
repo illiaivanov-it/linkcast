@@ -2,6 +2,7 @@
 
 import contextlib
 import ctypes
+import os
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox
@@ -9,6 +10,7 @@ from tkinter import messagebox
 from host import config
 from host.agent import Agent
 from host.session import spaced
+from host.sessionlog import log_dir
 
 REFRESH_MS = 1000
 WRAP = 620
@@ -94,9 +96,13 @@ class LaunchWindow:
         log_text = (
             f"Log file: {log_path}" if log_path else "Log file could not be opened"
         )
-        tk.Label(root, text=log_text, font=("Segoe UI", 8), fg="#555555").pack(
-            pady=(0, 8), **pad
-        )
+        tk.Label(root, text=log_text, font=("Segoe UI", 8), fg="#555555").pack(**pad)
+        tk.Button(
+            root,
+            text="Open log folder",
+            font=("Segoe UI", 9),
+            command=self.open_log_folder,
+        ).pack(pady=(4, 12))
 
     def show_help(self) -> None:
         # One panel only: a second click just brings the open one forward.
@@ -115,6 +121,18 @@ class LaunchWindow:
             win, text="Close", font=("Segoe UI", 12), width=10, command=win.destroy
         ).pack(pady=(0, 16))
         self.help_window = win
+
+    def open_log_folder(self) -> None:
+        path = log_dir()
+        try:
+            # Create it first so the button works on a machine with no log yet.
+            path.mkdir(parents=True, exist_ok=True)
+            # Fixed app-owned path, not user input.
+            os.startfile(path)  # noqa: S606  # nosec B606
+        except OSError as exc:
+            messagebox.showerror(
+                "LinkCast", f"Could not open the log folder:\n\n{path}\n\n({exc})"
+            )
 
     def start_agent(self) -> None:
         try:
