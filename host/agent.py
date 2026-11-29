@@ -52,7 +52,7 @@ class Agent:
         self._server, self._worker = server, worker
         self._started_at = time.monotonic()
         self._ip, self._ip_found = find_lan_ip()
-        log_agent_started(config.PORT, session.code, self.code_ttl)
+        log_agent_started(self._ip, config.PORT, session.code)
 
     def stop(self) -> None:
         """Stop the run; safe to call twice. The port is free afterwards."""

@@ -167,6 +167,10 @@ an unknown token, a lockout, and each display session (viewer IP, start, end,
 duration). Codes and tokens are redacted as on the console (`code=43***`,
 `token=Kv***`).
 
+A session's `ended` line is written `SESSION_END_GRACE_SECONDS` (60 s) after
+the stream actually closed, or at once when the agent stops. The duration counts
+up to the close, not up to when the line is written.
+
 ## Manual acceptance test
 
 Use the host machine plus a second device on the same network (a phone or

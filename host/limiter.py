@@ -45,8 +45,11 @@ class AttemptLimiter:
                 return 0
             return max(1, math.ceil(left))
 
-    def record_failure(self, ip: str) -> bool:
-        """Count a wrong code. True when this one starts a lockout."""
+    def record_failure(self, ip: str) -> int:
+        """Count a wrong code; return failures in the window including this one.
+
+        A count of ``limit`` or more means this one started a lockout.
+        """
         with self._lock:
             now = self._clock()
             if len(self._failures) + len(self._locked_until) > self._PRUNE_ABOVE:
@@ -58,9 +61,9 @@ class AttemptLimiter:
             if len(recent) >= self.limit:
                 self._failures.pop(ip, None)
                 self._locked_until[ip] = now + self.lockout_seconds
-                return True
+                return len(recent)
             self._failures[ip] = recent
-            return False
+            return len(recent)
 
     def record_success(self, ip: str) -> None:
         """A correct code: forget the IP, so an earlier typo leaves no trace."""

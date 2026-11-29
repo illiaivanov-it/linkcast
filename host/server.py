@@ -19,10 +19,10 @@ from host.capture import FrameHub
 from host.limiter import AttemptLimiter
 from host.session import (
     Session,
-    audit,
     authorize_token,
     exchange_code,
     first_value,
+    log_event,
     redact_code,
     scrub_log_text,
 )
@@ -181,11 +181,8 @@ class Handler(BaseHTTPRequestHandler):
         if status != 200:
             # Logged here but not for /token-check, which the viewer polls every
             # 2 s: a restarted agent gets one line per reconnecting display.
-            audit.info(
-                "rejected unknown token ip=%s token=%s***",
-                self.client_address[0],
-                redact_code(token),
-            )
+            ip = self.client_address[0]
+            log_event("REJECT", f"{ip} unknown token  token={redact_code(token)}***")
             self._send_text(status, message)
             return
         self.server.tracker.stream_opened(token, self.client_address[0])

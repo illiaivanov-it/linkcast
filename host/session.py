@@ -23,6 +23,15 @@ from host.limiter import AttemptLimiter
 # Security-relevant events; host/sessionlog.py attaches the file handler.
 audit = logging.getLogger("linkcast.audit")
 
+# Width of the event-name column, so the log lines up when read in Notepad.
+_EVENT_WIDTH = 7
+
+
+def log_event(name: str, text: str) -> None:
+    """Write one audit line as "<NAME>  <text>"; the file handler adds the time."""
+    audit.info("%s  %s", name.ljust(_EVENT_WIDTH), text)
+
+
 # Longest raw input we are willing to look at; anything longer cannot be a code.
 _MAX_INPUT_LENGTH = 64
 
@@ -200,16 +209,15 @@ def _exchange(
             limiter.record_success(ip)
         return 200, session.issue_token()
     if verdict is Verdict.WRONG:
-        audit.info("rejected wrong code ip=%s", ip)
-        if limiter is not None and limiter.record_failure(ip):
-            audit.info(
-                "locked out ip=%s for %ss after %s wrong codes",
-                ip,
-                limiter.lockout_seconds,
-                limiter.limit,
-            )
+        if limiter is None:
+            log_event("REJECT", f"{ip} wrong code")
+        else:
+            failures = limiter.record_failure(ip)
+            log_event("REJECT", f"{ip} wrong code ({failures}/{limiter.limit})")
+            if failures >= limiter.limit:
+                log_event("LOCKOUT", f"{ip} for {int(limiter.lockout_seconds)}s")
     elif verdict is Verdict.EXPIRED:
-        audit.info("rejected expired code ip=%s", ip)
+        log_event("REJECT", f"{ip} expired code")
     return 403, _MESSAGES[verdict]
 
 

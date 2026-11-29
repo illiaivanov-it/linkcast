@@ -19,15 +19,16 @@ def make(clock=None):
 
 def test_four_failures_do_not_lock():
     limiter, _ = make()
-    for _ in range(4):
-        assert limiter.record_failure("1.1.1.1") is False
+    counts = [limiter.record_failure("1.1.1.1") for _ in range(4)]
+    assert counts == [1, 2, 3, 4]  # the N in "wrong code (N/5)"
     assert limiter.retry_after("1.1.1.1") == 0
 
 
 def test_fifth_failure_starts_lockout_and_counts_down():
     limiter, clock = make()
     results = [limiter.record_failure("1.1.1.1") for _ in range(5)]
-    assert results == [False] * 4 + [True]
+    assert results == [1, 2, 3, 4, 5]
+    assert results[-1] >= limiter.limit  # at the limit means lockout
     assert limiter.retry_after("1.1.1.1") == 60
     clock.now += 10.5
     assert limiter.retry_after("1.1.1.1") == 50  # ceil(49.5)
@@ -40,8 +41,8 @@ def test_after_lockout_a_fresh_count_starts():
     for _ in range(5):
         limiter.record_failure("1.1.1.1")
     clock.now += 61
-    for _ in range(4):
-        assert limiter.record_failure("1.1.1.1") is False
+    counts = [limiter.record_failure("1.1.1.1") for _ in range(4)]
+    assert counts == [1, 2, 3, 4]
 
 
 def test_success_forgets_failures():
@@ -49,8 +50,8 @@ def test_success_forgets_failures():
     for _ in range(4):
         limiter.record_failure("1.1.1.1")
     limiter.record_success("1.1.1.1")
-    for _ in range(4):
-        assert limiter.record_failure("1.1.1.1") is False
+    counts = [limiter.record_failure("1.1.1.1") for _ in range(4)]
+    assert counts == [1, 2, 3, 4]
 
 
 def test_failures_outside_window_do_not_count():
@@ -58,7 +59,7 @@ def test_failures_outside_window_do_not_count():
     for _ in range(4):
         limiter.record_failure("1.1.1.1")
     clock.now += 61
-    assert limiter.record_failure("1.1.1.1") is False
+    assert limiter.record_failure("1.1.1.1") == 1
 
 
 def test_ips_are_independent():
@@ -67,7 +68,7 @@ def test_ips_are_independent():
         limiter.record_failure("1.1.1.1")
     assert limiter.retry_after("1.1.1.1") > 0
     assert limiter.retry_after("2.2.2.2") == 0
-    assert limiter.record_failure("2.2.2.2") is False
+    assert limiter.record_failure("2.2.2.2") == 1
 
 
 def test_stale_entries_are_pruned():

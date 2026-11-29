@@ -1,7 +1,7 @@
 """Event log file and per-display session tracking.
 
-Only events go to the file (start/stop, rejections, lockouts, one line per
-finished session). Per-request access lines stay on the console, so a flood of
+Only events go to the file (start/stop, rejections, lockouts, session start
+and end). Per-request access lines stay on the console, so a flood of
 requests cannot push useful history out of the rotating file. Every line is
 scrubbed, so a full code or token can never reach the file.
 """
@@ -13,11 +13,10 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
 from pathlib import Path
 
 from host import config
-from host.session import audit, redact_code, scrub_log_text
+from host.session import audit, log_event, redact_code, scrub_log_text
 
 LOG_FILE_NAME = "linkcast.log"
 _HANDLER_NAME = "linkcast-file-log"
@@ -61,7 +60,7 @@ def setup_file_log(directory: Path | None = None) -> Path | None:
         return None
     handler.set_name(_HANDLER_NAME)
     handler.setFormatter(
-        logging.Formatter("%(asctime)s %(message)s", "%Y-%m-%d %H:%M:%S")
+        logging.Formatter("%(asctime)s  %(message)s", "%Y-%m-%d %H:%M:%S")
     )
     handler.addFilter(_ScrubFilter())
     # Propagation stays on: the console (root handler) shows the same events.
@@ -76,17 +75,12 @@ def close_file_log() -> None:
             handler.close()
 
 
-def log_agent_started(port: int, code: str, code_ttl: float) -> None:
-    audit.info(
-        "agent started port=%s code=%s*** code_ttl=%ss",
-        port,
-        redact_code(code),
-        int(code_ttl),
-    )
+def log_agent_started(ip: str, port: int, code: str) -> None:
+    log_event("START", f"agent on {ip}:{port}  code={redact_code(code)}***")
 
 
 def log_agent_stopped() -> None:
-    audit.info("agent stopped")
+    log_event("STOP", "agent stopped")
 
 
 @dataclass(frozen=True)
@@ -97,19 +91,30 @@ class SessionRecord:
     end: float
 
 
-def format_session(record: SessionRecord) -> str:
-    def stamp(t: float) -> str:
-        return datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M:%S")
+def format_duration(seconds: float) -> str:
+    """4s, 48m 13s, 1h 02m 13s (minutes padded only when hours are shown)."""
+    total = int(seconds)
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours}h {minutes:02d}m {secs:02d}s"
+    if minutes:
+        return f"{minutes}m {secs:02d}s"
+    return f"{secs}s"
 
-    duration = timedelta(seconds=int(record.end - record.start))
-    return (
-        f"session token={record.token} ip={record.ip} "
-        f"start={stamp(record.start)} end={stamp(record.end)} duration={duration}"
-    )
+
+def format_session(record: SessionRecord) -> str:
+    duration = format_duration(record.end - record.start)
+    return f"{record.ip} ended, {duration}  token={record.token}"
 
 
 def log_session_end(record: SessionRecord) -> None:
-    audit.info("%s", format_session(record))
+    log_event("SESSION", format_session(record))
+
+
+def log_session_start(token: str, ip: str) -> None:
+    # ``token`` is already redacted, like in SessionRecord.
+    log_event("SESSION", f"{ip} connected  token={token}")
 
 
 class _Entry:
@@ -128,19 +133,24 @@ class SessionTracker:
         grace_seconds: float,
         clock: Callable[[], float] = time.time,
         on_end: Callable[[SessionRecord], None] = log_session_end,
+        on_start: Callable[[str, str], None] = log_session_start,
     ) -> None:
         self._grace = grace_seconds
         self._clock = clock
         self._on_end = on_end
+        self._on_start = on_start
         self._lock = threading.Lock()
         self._entries: dict[str, _Entry] = {}
 
     def stream_opened(self, token: str, ip: str) -> None:
         with self._lock:
             entry = self._entries.get(token)
+            is_new = entry is None
             if entry is None:
                 entry = self._entries[token] = _Entry(ip, self._clock())
             entry.open_streams += 1
+        if is_new:  # reconnects within the grace period are not a new session
+            self._on_start(redact_code(token) + "***", ip)
 
     def stream_closed(self, token: str) -> None:
         with self._lock:
