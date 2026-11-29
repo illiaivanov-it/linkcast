@@ -20,6 +20,11 @@ memory and last until the agent stops; there is no code rotation. If the
 agent is restarted, all tokens die and displays show the code prompt again.
 See the README for the reasoning.
 
+Refreshing the viewer page (or the TV restarting its browser) loses the token,
+which is kept only in a JavaScript variable. Within the code's hour the display
+just enters the code again; after it, a new code is needed, so the instructor
+presses Stop, then Start.
+
 ## Code and token are in the URL
 
 The code (at `/check`) and the token (at `/stream`) are sent as query-string
@@ -88,7 +93,7 @@ All traffic is plain HTTP, including the code at `/check` and the token in
 `/stream?token=...`. Anyone on the same subnet who can capture traffic (for
 example on shared Wi-Fi) can read a token and open the same stream.
 
-This is accepted for Milestone 1 because:
+This is accepted because:
 
 - the traffic never leaves the campus LAN;
 - the stream shows what is already on the classroom screen, so there is little
