@@ -78,13 +78,19 @@ used to connect (a positive whole number). Without it the default from
 
 **Exe.** `dist\LinkCast.exe` is the same agent packed into one file that runs
 without Python installed. Build it with
-`powershell -ExecutionPolicy Bypass -File build-exe.ps1`.
+`powershell -ExecutionPolicy Bypass -File build-exe.ps1`. The exe has no
+console, so it ignores `--console` and always opens the window.
 
 **Firewall:** the host needs an allowed inbound port (8080 by default). In
 classrooms IT sets this with a single rule; on first run Windows shows a dialog
 that someone has to allow manually. LinkCast never changes firewall rules and
 never asks for administrator rights. The rule should allow the port, not a
 program path.
+
+**Reserved address:** the host also needs a DHCP reservation for its IP. The
+address is typed on the display and is referenced by any firewall or network
+policy, so a changing IP breaks both an open session and the rule that allows
+it. This is a deployment requirement for IT, not something the agent can do.
 
 If the machine has several network adapters (VPN, virtual switches) and the
 printed address is not the classroom one, use the right address by hand. If no
@@ -110,10 +116,12 @@ Everything adjustable is in one file: `host/config.py`.
 | `SESSION_END_GRACE_SECONDS` | 60 | A display that reconnects within this time continues the same session in the log |
 | `LOG_MAX_BYTES`, `LOG_BACKUP_COUNT` | 1,000,000, 3 | Log file size before rotation, and how many old files are kept |
 
-The two `VIEWER_STALL_*` values are guesses to be confirmed in the classroom test
-on the real TV browser (see `docs/known-limitations.md`).
+The two `VIEWER_STALL_*` values are still guesses. The November 3 session
+confirmed that the stream plays on the display, but the thresholds were not
+tuned there (see `docs/known-limitations.md`).
 
-Edit, save, restart the agent.
+Edit, save, restart the agent. In the packaged exe these values are compiled
+in, so changing them means building the exe again.
 
 ## Design decision: two credentials, two jobs
 
