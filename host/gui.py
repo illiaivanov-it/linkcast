@@ -20,7 +20,9 @@ EXPIRED_CODE_COLOR = "#9a9a9a"
 HELP_TEXT = """\
 LinkCast shows your screen on the classroom display.
 
-1. On the display, open the address shown in this window.
+1. On the display, open the address shown in this window. Type it with
+   http:// at the start, otherwise the display's browser adds https://
+   and the page does not open.
 2. Enter the code shown in this window.
 
 The code works for one hour. A display that is already connected keeps
