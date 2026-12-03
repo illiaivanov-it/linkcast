@@ -82,9 +82,9 @@ without Python installed. Build it with
 console, so it ignores `--console` and always opens the window.
 
 **Firewall:** the host needs an allowed inbound port (8080 by default). In
-classrooms IT sets this with a single rule; on first run Windows shows a dialog
-that someone has to allow manually. LinkCast never changes firewall rules and
-never asks for administrator rights. The rule should allow the port, not a
+classrooms IT sets this with one rule per machine; on first run Windows shows a
+dialog that someone has to allow manually. LinkCast never changes firewall rules
+and never asks for administrator rights. The rule should allow the port, not a
 program path.
 
 **Reserved address:** the host also needs a DHCP reservation for its IP. The

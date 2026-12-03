@@ -268,7 +268,7 @@ Screenshots of this run are in the project Shared Folder.
 | | |
 |---|---|
 | Classrooms | Both amphitheater classrooms |
-| Host | The classroom's wired PC in each room, not a laptop. Started from a USB stick, no Python installed on the machines. SmartScreen did not appear |
+| Host | The classroom's wired PC in each room, not a laptop. Started from a USB stick as the packaged exe, so no Python was needed on the machines. SmartScreen did not appear |
 | Display | Samsung TV with its built-in browser in each room |
 | First classroom | Same room as on November 3. Display 10.11.5.x, host 10.70.1.x |
 | Second classroom | New room. Display 10.11.9.x, host another PC in 10.70.1.x |
