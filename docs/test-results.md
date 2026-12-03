@@ -1,8 +1,9 @@
 # Manual test results
 
 Manual acceptance runs against the checklist in `README.md` (section "Manual
-acceptance test"): Run 1 covers steps 1 to 8, Run 2 covers steps 9 to 11. Each
-run also lists additional checks that are not in that checklist. Output from
+acceptance test"): Run 1 covers steps 1 to 8, Run 2 covers steps 9 to 11, and
+Run 3 repeats the key checks in both classrooms. Each run also lists additional
+checks that are not in that checklist. Output from
 the unit tests, `ruff` and `bandit` is included for Run 2 only.
 
 ## Run 1 - home network, 2026-10-18
@@ -260,6 +261,112 @@ once.
 
 Screenshots of this run are in the project Shared Folder.
 
+## Run 3 - both classrooms, 2026-11-30
+
+### Setup
+
+| | |
+|---|---|
+| Classrooms | Both amphitheater classrooms |
+| Host | The classroom's wired PC in each room, not a laptop. Started from a USB stick, no Python installed on the machines. SmartScreen did not appear |
+| Display | Samsung TV with its built-in browser in each room |
+| First classroom | Same room as on November 3. Display 10.11.5.x, host 10.70.1.x |
+| Second classroom | New room. Display 10.11.9.x, host another PC in 10.70.1.x |
+| Build | Milestone 2 (d89ea1a), the same packaged `LinkCast.exe` as in Run 2; the code has not changed since |
+
+Host addresses are masked to the subnet throughout this section.
+
+### Finding 1: the wired-to-wireless path works
+
+The host was on a wired connection and the display on the wireless segment, in
+different subnets. The picture came through in both classrooms. `ipconfig`
+shows the address on the Ethernet adapter, with Wi-Fi disconnected:
+
+    Ethernet adapter Ethernet:
+       Connection-specific DNS Suffix  . : sccc.edu
+       IPv4 Address. . . . . . . . . . . : 10.70.1.x
+       Subnet Mask . . . . . . . . . . . : 255.255.255.0
+       Default Gateway . . . . . . . . . : 10.70.1.1
+
+    Wireless LAN adapter Wi-Fi:
+       Media State . . . . . . . . . . . : Media disconnected
+
+This closes Risk 1 of the Written Proposal and the untested wired-to-wireless
+path from the November 3 session.
+
+### Finding 2: network profile
+
+On November 3 the laptop's network was Public. The classroom machine is on
+the Domain profile, as the proposal expected:
+
+    Name     InterfaceAlias     NetworkCategory
+    sccc.edu Ethernet           DomainAuthenticated
+
+### Finding 3: the firewall rule is needed on every machine
+
+The rule for port 8080 was created on both classroom PCs, at different times.
+Without administrator rights it is refused:
+
+    New-NetFirewallRule : Access is denied.
+    FullyQualifiedErrorId : Windows System Error 5,New-NetFirewallRule
+
+From an administrator window it goes through (Profile Any, Direction Inbound,
+Action Allow). For deployment: the rule is set on each machine separately, the
+instructor cannot do it, and someone from IT is needed.
+
+### Finding 4: the TV browser adds https://
+
+On both displays, when the address was typed, the browser added `https://` by
+itself and showed "Server not found". With `http://` typed explicitly at the
+start, the page opened at once. This is browser behaviour, not a one-off
+failure, and it is the only finding of the day that would actually break a
+lesson start.
+
+### Finding 5: return to the code screen on 403, on real firmware
+
+Two Stop and Start cycles. Each time the display returned to the code screen
+with the host-restarted message. This is the first check of edca6ae outside a
+desktop browser.
+
+### Finding 6: attempt limit on real hardware
+
+Five wrong codes from the display counted up to 5/5 and locked it out. The
+TV showed the wait message, readable from the back rows.
+
+### Finding 7: stall thresholds
+
+The stream was left running for five minutes. The "Reconnecting..." bar never
+appeared while the picture was live.
+
+### Log: second classroom
+
+    2026-11-30 16:04:47  START    agent on 10.70.1.x:8080  code=60***
+    2026-11-30 16:11:14  STOP     agent stopped
+    2026-11-30 16:11:20  START    agent on 10.70.1.x:8080  code=22***
+    2026-11-30 16:12:39  SESSION  10.11.9.x connected  token=uu***
+    2026-11-30 16:15:01  SESSION  10.11.9.x ended, 2m 22s  token=uu***
+    2026-11-30 16:15:01  STOP     agent stopped
+    2026-11-30 16:15:12  START    agent on 10.70.1.x:8080  code=48***
+    2026-11-30 16:15:33  REJECT   10.11.9.x wrong code (1/5)
+    2026-11-30 16:15:40  REJECT   10.11.9.x wrong code (2/5)
+    2026-11-30 16:15:47  REJECT   10.11.9.x wrong code (3/5)
+    2026-11-30 16:15:54  REJECT   10.11.9.x wrong code (4/5)
+    2026-11-30 16:16:01  REJECT   10.11.9.x wrong code (5/5)
+    2026-11-30 16:16:01  LOCKOUT  10.11.9.x for 60s
+    2026-11-30 16:17:47  SESSION  10.11.9.x connected  token=6M***
+
+### Log: first classroom
+
+    2026-11-30 16:25:07  START    agent on 10.70.1.x:8080  code=74***
+    2026-11-30 16:27:52  SESSION  10.11.5.x connected  token=rI***
+    2026-11-30 16:29:09  SESSION  10.11.5.x ended, 1m 02s  token=rI***
+    2026-11-30 16:29:09  STOP     agent stopped
+    2026-11-30 16:30:02  START    agent on 10.70.1.x:8080  code=46***
+
+### Photographs
+
+Photographs of this run are in the project Shared Folder.
+
 ## Still open
 
 - Stall thresholds (`VIEWER_STALL_MIN_LOADS = 10`, `VIEWER_STALL_TIMEOUT_MS = 6000`)
@@ -268,7 +375,4 @@ Screenshots of this run are in the project Shared Folder.
 - Measure bandwidth with real teaching material on screen, not an idle desktop.
   Image-heavy slides produce larger frames than the numbers above.
 - Frame rate and bandwidth on the campus network with the chosen settings
-- Wired instructor PC to wireless display, and the second classroom
 - UAC secure desktop behaviour
-- The 403 return has not been re-tested on a classroom display's built-in
-  browser, only on a desktop browser and a phone.

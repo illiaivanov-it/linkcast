@@ -17,7 +17,7 @@ See `docs/known-limitations.md` for what it does not do.
 ## For instructors
 
 1. Start LinkCast (`LinkCast.exe`, or `python -m host`). A window opens.
-2. On the classroom display, open the address shown in the window.
+2. On the classroom display, open the address shown in the window. Type it with `http://` at the start, otherwise the display's browser adds `https://` and the page does not open.
 3. Enter the code shown in the window. It works for one hour; connected displays keep working after that.
 4. Stop ends the session for every display. The **i** button in the window shows these steps.
 

@@ -139,7 +139,9 @@ once a connection has produced `VIEWER_STALL_MIN_LOADS` load events. Too low a
 value can cause a reconnect loop on a browser that fires a few events and then
 stops; too high disables stall detection (the host-reachability check still
 works). The November 3 session confirmed that the stream plays on the display,
-but the thresholds were not tuned there.
+but the thresholds were not tuned there. On November 30 the stream ran on a
+classroom display for five minutes with no false reconnects. That is an
+observation, not tuning, so the values are still preliminary.
 
 ## Not done yet
 
